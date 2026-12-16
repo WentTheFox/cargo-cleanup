@@ -1,0 +1,34 @@
+#!/bin/sh
+# Keeps cargo disk use in check:
+#  1) shared build dir (${CARGO_HOME:-~/.cargo}/build): if over MAX_GB, delete least recently
+#     touched entries until under TARGET_GB
+#  2) per-project target dirs under ROOTS: delete any target dir not built in MAX_AGE_DAYS days
+# Skips everything while cargo/rustc is running. DRY_RUN=1 only reports.
+# Override via env: MAX_GB TARGET_GB MAX_AGE_DAYS ROOTS (space separated) DRY_RUN
+MAX_GB=${MAX_GB:-20}; TARGET_GB=${TARGET_GB:-12}; MAX_AGE_DAYS=${MAX_AGE_DAYS:-14}
+ROOTS=${ROOTS:-$HOME/git}; DIR="${CARGO_HOME:-$HOME/.cargo}/build"
+if pgrep -x cargo >/dev/null 2>&1 || pgrep -x rustc >/dev/null 2>&1; then echo "cargo busy, skipping"; exit 0; fi
+size_gb() { du -sk "$1" 2>/dev/null | awk '{printf "%d", $1/1048576}'; }
+
+# 1) shared build dir
+if [ -d "$DIR" ]; then
+  if [ "$(size_gb "$DIR")" -le "$MAX_GB" ]; then echo "build dir $(size_gb "$DIR")G <= ${MAX_GB}G, ok"; else
+    find "$DIR" -mindepth 3 -maxdepth 3 \( -path '*/build/*' -o -path '*/incremental/*' \) -type d -printf '%T@ %p\n' 2>/dev/null | sort -n | cut -d' ' -f2- | while IFS= read -r p; do
+      [ "$(size_gb "$DIR")" -le "$TARGET_GB" ] && break
+      if [ -n "$DRY_RUN" ]; then echo "would delete $p"; else rm -rf -- "$p"; fi
+    done
+    echo "build dir now $(size_gb "$DIR")G"
+  fi
+fi
+
+# 2) per-project target dirs, identified by cargo's CACHEDIR.TAG
+cutoff=$(( $(date +%s) - MAX_AGE_DAYS * 86400 ))
+for root in $ROOTS; do
+  [ -d "$root" ] || continue
+  find "$root" \( -name node_modules -o -name .git -o -name vendor \) -prune -o -type d -name target -print -prune 2>/dev/null | while IFS= read -r t; do
+    grep -qs 8a477f597d28d172789f06886806bc55 "$t/CACHEDIR.TAG" || continue
+    last=$(find "$t" -maxdepth 2 -type d -printf '%T@\n' 2>/dev/null | sort -n | tail -1 | cut -d. -f1)
+    [ -n "$last" ] && [ "$last" -lt "$cutoff" ] || continue
+    if [ -n "$DRY_RUN" ]; then echo "would delete $t ($(size_gb "$t")G)"; else echo "deleting $t ($(size_gb "$t")G)"; rm -rf -- "$t"; fi
+  done
+done

@@ -1,0 +1,6 @@
+# Merge into ~/.cargo/config.toml (Windows: %USERPROFILE%\.cargo\config.toml).
+# Smaller dev builds: keeps line numbers in backtraces, drops full debug info and
+# incremental caches (the two biggest contributors to target/ bloat).
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

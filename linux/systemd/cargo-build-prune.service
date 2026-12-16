@@ -1,0 +1,6 @@
+[Unit]
+Description=Prune cargo build dir and stale project target dirs
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/cargo-build-prune
