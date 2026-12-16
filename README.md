@@ -69,3 +69,18 @@ On Windows, the parameters you pass to `install.ps1` are baked into the schedule
   mounted when the timer fires; `Persistent=true` makes a missed run happen at the next opportunity.
 - This does not shrink a WSL `ext4.vhdx`. After large deletions run `fstrim -v /` in the distro, then
   `wsl --shutdown` and compact the vhdx with `Optimize-VHD -Mode Full` (elevated).
+
+## Why not just use cargo's built-in cleanup?
+
+As of cargo 1.100, there is nothing built in that does this job:
+
+- `cargo clean` deletes unconditionally. It has no age or size options, so scheduling it would wipe
+  projects you are actively working on, and with a shared `build-dir` it clears the cache for every
+  project at once.
+- `cargo clean gc` is the real garbage collector, but it is still unstable (`-Z gc`, nightly) and only
+  covers the global caches (registry downloads, extracted sources, git checkouts), not `target/` or
+  `build-dir`. Cargo already runs that automatic GC for those caches about once a day.
+
+Once cargo can garbage-collect `target/` and `build-dir` by age or size on stable, this repo becomes
+unnecessary. See the [cargo cache cleaning post](https://blog.rust-lang.org/2023/12/11/cargo-cache-cleaning/)
+and the [Cargo team's design note](https://hackmd.io/@rust-cargo-team/SJT-p_rL2) for where that is headed.
