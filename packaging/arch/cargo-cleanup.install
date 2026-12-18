@@ -1,0 +1,12 @@
+post_install() {
+    cat <<'MSG'
+==> Enable the daily cleanup for your user:
+      systemctl --user enable --now cargo-build-prune.timer
+    Settings (build dir caps, stale target age, project roots): systemctl --user edit cargo-build-prune.service
+    Smaller dev builds: merge /usr/share/doc/cargo-cleanup/cargo-config.example.toml into ~/.cargo/config.toml if you have none.
+MSG
+}
+
+post_upgrade() {
+    post_install
+}

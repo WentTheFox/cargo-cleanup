@@ -34,6 +34,14 @@ Linux / WSL (needs systemd): symlinks the script into `~/.local/bin` and enables
 ./linux/install.sh
 ```
 
+Arch Linux: install `cargo-cleanup` from the [`wentthefox` pacman repository](https://github.com/WentTheFox/pacman-repo)
+(it installs `cargo-build-prune` in `/usr/bin` with the user units), then enable the timer.
+
+```sh
+sudo pacman -S cargo-cleanup
+systemctl --user enable --now cargo-build-prune.timer
+```
+
 Both installers also create `~/.cargo/config.toml` from [`cargo-config.example.toml`](cargo-config.example.toml)
 (line-tables-only debug info, no incremental) when you don't have one yet. They never overwrite an existing file.
 
