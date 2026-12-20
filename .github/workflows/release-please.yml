@@ -78,6 +78,17 @@ jobs:
           & $iscc /Q "/DAppVersion=$version" $script
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
 
+      - name: Verify Windows installer
+        shell: pwsh
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG -replace '^v', ''
+          .\packaging\windows\verify-installer.ps1 `
+            -Installer "dist\cargo-cleanup-$version-windows-setup.exe" `
+            -Version $version
+
       - name: Publish the release
         shell: pwsh
         env:
