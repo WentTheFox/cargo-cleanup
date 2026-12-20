@@ -2,7 +2,7 @@
 # The signed package repository (WentTheFox/pacman-repo, https://pacman.went.tf) builds this file from the newest
 # vX.Y.Z tag and sets pkgver/pkgrel itself; release-please keeps pkgver here current (the marker on the pkgver line).
 pkgname=cargo-cleanup
-pkgver=0.1.0 # x-release-please-version
+pkgver=0.2.0 # x-release-please-version
 pkgrel=1
 pkgdesc='Scheduled cleanup of the shared cargo build dir and stale project target/ directories'
 arch=(any)
