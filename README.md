@@ -28,6 +28,14 @@ runs missed jobs on next start) pointing at this checkout.
 .\windows\install.ps1 -RepoRoots 'C:\code','D:\work'
 ```
 
+Or install the package from winget (per user, installs into `%LOCALAPPDATA%\cargo-cleanup` and registers the same daily task with the default `~\git` roots):
+
+```powershell
+winget install WentTheFox.CargoCleanup
+```
+
+For custom roots with the winget-installed copy, edit the `CargoBuildPrune` task's arguments or run `windows\install.ps1` from a checkout.
+
 Linux / WSL (needs systemd): symlinks the script into `~/.local/bin` and enables a user timer.
 
 ```sh

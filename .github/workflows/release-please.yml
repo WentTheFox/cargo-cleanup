@@ -19,6 +19,9 @@ concurrency:
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: rp
@@ -38,3 +41,81 @@ jobs:
           else
             gh workflow run build.yml -R WentTheFox/pacman-repo
           fi
+
+  release-assets:
+    name: Build and publish the Windows installer
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+
+      - name: Build Windows installer
+        shell: pwsh
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:TAG -replace '^v', ''
+          $url = 'https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe'
+          $sha = '9C73C3BAE7ED48D44112A0F48E66742C00090BDB5BEF71D9D3C056C66E97B732'
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.7.3.exe'
+          Invoke-WebRequest -Uri $url -OutFile $setup
+          if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne $sha) { throw 'Inno Setup hash mismatch' }
+          $p = Start-Process -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Inno Setup installation failed: $($p.ExitCode)" }
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after installing Inno Setup' }
+          $script = (Resolve-Path 'packaging/windows/cargo-cleanup.iss').Path
+          & $iscc /Q "/DAppVersion=$version" $script
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)" }
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          $version = $env:TAG -replace '^v', ''
+          $file = (Resolve-Path "dist\cargo-cleanup-$version-windows-setup.exe").Path
+          gh release upload $env:TAG $file
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release edit $env:TAG --draft=false --latest
+
+  # Update the winget manifest in microsoft/winget-pkgs (WentTheFox.CargoCleanup).
+  # WINGET_TOKEN: a classic PAT with the "public_repo" scope (wingetcreate does
+  # not support fine-grained tokens). Without it the release is still published.
+  winget:
+    name: Update winget package
+    needs: [release-please, release-assets]
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' && needs.release-assets.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Update the winget manifest
+        shell: pwsh
+        env:
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          if (-not $env:WINGET_CREATE_GITHUB_TOKEN) {
+            Write-Output '::notice::WINGET_TOKEN is not set: skipping the winget update'
+            exit 0
+          }
+          $version = $env:TAG -replace '^v', ''
+          $url = "https://github.com/${{ github.repository }}/releases/download/$env:TAG/cargo-cleanup-$version-windows-setup.exe"
+          curl.exe -fsSLJO https://aka.ms/wingetcreate/latest
+          .\wingetcreate.exe update WentTheFox.CargoCleanup `
+            --version $version `
+            --release-notes-url "https://github.com/${{ github.repository }}/releases/tag/$env:TAG" `
+            --urls "$url|x64" "$url|arm64" `
+            --submit
